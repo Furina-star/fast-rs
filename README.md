@@ -155,6 +155,7 @@ fast-rs/
 ├── Cargo.toml                  # Workspace manifest & root facade package (fast-rs)
 ├── LICENSE                     # MIT License
 ├── README.md                   # Project overview, quickstart, and benchmarks
+├── TROUBLESHOOT.md             # Common build, runtime, and benchmark troubleshooting
 ├── docs/
 │   └── ARCHITECTURE.md         # Internal architecture, crate graph, and design trade-offs
 ├── src/
@@ -169,7 +170,7 @@ fast-rs/
 ├── examples/
 │   └── demo_api/               # Showcase Task CRUD API built on top of fast-rs
 └── benchmarks/
-    └── fastapi_ref/            # Equivalent Python FastAPI server and `oha` load-test script
+    └── fastapi_ref/            # Equivalent Python FastAPI baseline, pytest suite, and `oha` runner
 ```
 
 ---
@@ -180,18 +181,18 @@ fast-rs/
 
 - **Rust** (stable toolchain with Cargo): `rustc --version`
 - **Python 3** with `fastapi` and `uvicorn` _(optional, for running the reference server)_
-- **`oha`** _(optional, for load benchmarks)_: `cargo install oha`
+- **`oha`** _(optional, for load benchmarks)_: `cargo install oha --locked`
 
 ### Build, Test & API Docs
 
 ```bash
-git clone [https://github.com/Furina-star/fast-rs.git](https://github.com/Furina-star/fast-rs.git)
+git clone https://github.com/Furina-star/fast-rs.git
 cd fast-rs
 
 # Type-check all workspace crates
 cargo check --workspace
 
-# Run all unit and integration tests (31 tests across fast-core, fast-http, and tests/macros_test.rs)
+# Run all unit and integration tests (35 tests across fast-core, fast-http, demo_api, and tests/macros_test.rs)
 cargo test --workspace
 
 # Build and open generated Rustdoc HTML documentation
@@ -206,51 +207,54 @@ cargo run --release -p demo_api
 With `demo_api` running on `http://127.0.0.1:8080`:
 
 ```bash
-# 1. Inspect auto-generated OpenAPI 3.0 spec & Swagger UI
-curl -i [http://127.0.0.1:8080/openapi.json](http://127.0.0.1:8080/openapi.json)
-# Open [http://127.0.0.1:8080/docs](http://127.0.0.1:8080/docs) in your browser for interactive Swagger UI
+# 1. Inspect health check, auto-generated OpenAPI 3.0 spec & Swagger UI
+curl -i http://127.0.0.1:8080/health
+curl -i http://127.0.0.1:8080/openapi.json
+# Open http://127.0.0.1:8080/docs in your browser for interactive Swagger UI
 
 # 2. Create a task (201 Created)
-curl -i -X POST [http://127.0.0.1:8080/tasks](http://127.0.0.1:8080/tasks) \
+curl -i -X POST http://127.0.0.1:8080/tasks \
   -H "Content-Type: application/json" \
   -d '{"title": "Build fast-rs"}'
 
 # 3. Fetch all tasks / single task (200 OK)
-curl -i [http://127.0.0.1:8080/tasks](http://127.0.0.1:8080/tasks)
-curl -i [http://127.0.0.1:8080/tasks/1](http://127.0.0.1:8080/tasks/1)
+curl -i http://127.0.0.1:8080/tasks
+curl -i http://127.0.0.1:8080/tasks/1
 
 # 4. Delete a task (204 No Content)
-curl -i -X DELETE [http://127.0.0.1:8080/tasks/1](http://127.0.0.1:8080/tasks/1)
+curl -i -X DELETE http://127.0.0.1:8080/tasks/1
 
 # 5. Trigger automatic ApiError responses (422, 400, 404)
-curl -i -X POST [http://127.0.0.1:8080/tasks](http://127.0.0.1:8080/tasks) -H "Content-Type: application/json" -d '{bad json'
-curl -i [http://127.0.0.1:8080/tasks/not-a-number](http://127.0.0.1:8080/tasks/not-a-number)
-curl -i [http://127.0.0.1:8080/tasks/999](http://127.0.0.1:8080/tasks/999)
+curl -i -X POST http://127.0.0.1:8080/tasks -H "Content-Type: application/json" -d '{bad json'
+curl -i http://127.0.0.1:8080/tasks/not-a-number
+curl -i http://127.0.0.1:8080/tasks/999
 ```
 
 ---
 
 ## Benchmarks (`fast-rs` vs. Python FastAPI)
 
-Run both servers locally and execute the side-by-side benchmark (`10,000` requests, `50` concurrent connections):
+Run the automated side-by-side benchmark script (builds `--release`, seeds identical tasks on each server, warms up, and runs `10,000` requests at `50` concurrent connections):
 
 ```bash
-# Python FastAPI baseline (port 8000)
-uvicorn benchmarks.fastapi_ref.main:app --port 8000
-oha -n 10000 -c 50 [http://127.0.0.1:8000/tasks](http://127.0.0.1:8000/tasks)
+# One-command automated benchmark
+./benchmarks/fastapi_ref/run_bench.sh
 
-# Rust fast-rs release build (port 8080)
+# Or run each server manually:
+uvicorn benchmarks.fastapi_ref.main:app --port 8000
+oha -n 10000 -c 50 http://127.0.0.1:8000/tasks
+
 cargo run --release -p demo_api
-oha -n 10000 -c 50 [http://127.0.0.1:8080/tasks](http://127.0.0.1:8080/tasks)
+oha -n 10000 -c 50 http://127.0.0.1:8080/tasks
 ```
 
-| Metric (`10,000` reqs, `50` concurrent) | Python FastAPI (`uvicorn`) | Rust `fast-rs` (`--release`) |
-| :-------------------------------------- | :------------------------: | :--------------------------: |
-| **Requests / sec**                      |         _Pending_          |          _Pending_           |
-| **Average Latency**                     |         _Pending_          |          _Pending_           |
-| **p99 Latency**                         |         _Pending_          |          _Pending_           |
+| Metric (`10,000` reqs, `50` concurrent) | Python FastAPI (`uvicorn`) | Rust `fast-rs` (`--release`) | Improvement |
+| :-------------------------------------- | :------------------------: | :--------------------------: | :---------: |
+| **Requests / sec**                      |         `4,391.73`         |        `59,068.12`           | **13.45×**  |
+| **Average Latency**                     |         `11.35 ms`         |         `0.83 ms`            | **13.67×**  |
+| **p99 Latency**                         |         `19.53 ms`         |         `2.05 ms`            |  **9.52×**  |
 
-> **Test Environment:** _Pending (record CPU, OS, Python/uvicorn version, and `rustc --version` when filling in results)._
+> **Test Environment:** AMD Ryzen 5 5500U (12 threads), Arch Linux `6.18.66-1-lts`, `rustc 1.99.1`, Python `3.12.16` (`fastapi 0.165.0`, `uvicorn 0.55.0`), `oha 1.17.0` (`GET /tasks` with 2 seeded JSON tasks, `93 B` body, `100.00%` `200 OK`).
 
 ---
 
